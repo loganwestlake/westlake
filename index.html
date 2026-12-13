@@ -531,7 +531,7 @@
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-        import { getFirestore, doc, onSnapshot, updateDoc, getDoc, collection, addDoc, serverTimestamp, query, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+        import { getFirestore, doc, onSnapshot, updateDoc, getDoc, setDoc, collection, addDoc, serverTimestamp, query, orderBy, runTransaction, arrayUnion } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
         const firebaseConfig = { apiKey: "AIzaSyDn3fqrdVcRnvkiX7t6TPJWrngXSrM_1p4", projectId: "my-a-ab8f3", appId: "1:65984042323:web:04a6ebadc4eb29d52c3da6" };
         const app = initializeApp(firebaseConfig);
@@ -674,7 +674,7 @@
         onSnapshot(doc(db, "system_triggers", "current_alert"), (snap) => {
             if (snap.exists()) {
                 const d = snap.data();
-                if(d.active) triggerSiren(d.type);
+                if(d.active) triggerSiren(d.type, d.title);
                 if(d.cancel) stopSiren();
             }
         });
@@ -691,13 +691,13 @@
             if(m) { broadcast(m); addEntry("MANUAL", m); }
         };
 
-        window.triggerSiren = (type) => {
+        window.triggerSiren = (type, title) => {
             stopSiren(); // Stop previous active sounds cleanly
 
             const sUI = document.getElementById('siren-ui');
             sUI.classList.add('active');
 
-            const displayTitle = alarmTitles[type] || type;
+            const displayTitle = title || alarmTitles[type] || type;
             document.getElementById('siren-msg').innerText = displayTitle;
 
             if (alarmSounds[type]) {
@@ -758,6 +758,69 @@
         }
 
         setInterval(() => { document.getElementById('ht').innerText = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }); }, 1000);
+
+        /* ===== AUTOMATIC WEATHER ALERTS =====
+           Checks the National Weather Service (free, no API key) every 2 minutes.
+           - Serious WARNINGS (hurricane, tornado, flash flood, severe thunderstorm...)
+             set off the WEATHER siren on every device, titled with the alert name.
+           - WATCHES / ADVISORIES (flood watch, hurricane watch...) are posted to the
+             house info board without a siren.
+           Every open dashboard checks, but Firebase makes sure each alert is only
+           sent once for the whole house. */
+        const WEATHER_POINT = 'LAT,LON'; // <-- your home's "latitude,longitude", e.g. '28.4800,-82.5100'
+        const WEATHER_CHECK_MS = 2 * 60 * 1000;
+        const SIREN_SEVERITIES = ['Extreme', 'Severe'];
+
+        async function checkWeatherAlerts() {
+            if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(WEATHER_POINT)) return; // location not set yet
+            try {
+                const res = await fetch(`https://api.weather.gov/alerts/active?point=${WEATHER_POINT}`, {
+                    headers: { 'Accept': 'application/geo+json' }
+                });
+                if (!res.ok) return;
+                const json = await res.json();
+                for (const f of (json.features || [])) {
+                    await handleWeatherAlert(f.properties);
+                }
+            } catch (e) {
+                console.warn('Weather alert check failed:', e);
+            }
+        }
+
+        async function handleWeatherAlert(a) {
+            if (!a || !a.id || !a.event) return;
+            if (a.messageType === 'Cancel' || a.status !== 'Actual') return;
+
+            // Claim this alert in Firebase so only ONE dashboard sends it.
+            // Updates/re-issues of an alert we already sent are skipped too.
+            const seenRef = doc(db, "system_triggers", "weather_seen");
+            const relatedIds = [a.id, ...((a.references || []).map(r => r.identifier))];
+            const isNew = await runTransaction(db, async (t) => {
+                const snap = await t.get(seenRef);
+                const seen = snap.exists() ? (snap.data().ids || []) : [];
+                if (relatedIds.some(id => seen.includes(id))) return false;
+                t.set(seenRef, { ids: arrayUnion(a.id) }, { merge: true });
+                return true;
+            });
+            if (!isNew) return;
+
+            const title = a.event.toUpperCase(); // e.g. "HURRICANE WARNING", "FLOOD WATCH"
+            const isSiren = /warning/i.test(a.event) && SIREN_SEVERITIES.includes(a.severity);
+
+            if (isSiren) {
+                await setDoc(doc(db, "system_triggers", "current_alert"), {
+                    type: 'WEATHER',
+                    title: title,
+                    active: true,
+                    cancel: false,
+                    timestamp: Date.now()
+                });
+            }
+            await addEntry(title, a.headline || a.event);
+        }
+
+        checkWeatherAlerts();
+        setInterval(checkWeatherAlerts, WEATHER_CHECK_MS);
 
         /* ===== INACTIVITY SCREENSAVER ===== */
         const SCREENSAVER_IDLE_MS = 60 * 1000; // 1 minute
