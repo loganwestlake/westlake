@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Westlake Elite // v2.6</title>
+    <title>Westlake Elite // v2.7</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&display=swap" rel="stylesheet">
     <style>
         :root { 
@@ -102,6 +102,23 @@
             transform: scale(1.02);
             text-shadow: 0 0 30px rgba(92, 141, 214, 0.5);
         }
+        .h-left { display: flex; flex-direction: column; gap: 1.4vh; flex-shrink: 0; }
+        .h-date { font-size: 1.6vh; font-weight: 400; color: var(--accent); letter-spacing: 0.3vh; text-transform: uppercase; }
+
+        /* HEADER WEATHER */
+        .h-weather { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2vh; padding: 0 3vh; }
+        .hw-now { display: flex; align-items: center; gap: 1.4vh; }
+        .hw-icon { font-size: 4.2vh; line-height: 1; }
+        .hw-temp { font-size: 5.5vh; font-weight: 200; color: #fff; line-height: 1; }
+        .hw-cond { font-size: 1.5vh; color: var(--accent); letter-spacing: 0.1vh; text-transform: uppercase; max-width: 18vw; }
+        .hw-alerts { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8vh; max-height: 6.5vh; overflow: hidden; }
+        .hw-pill { font-size: 1.2vh; font-weight: 600; letter-spacing: 0.1vh; text-transform: uppercase; padding: 0.6vh 1.4vh; border-radius: 100px; white-space: nowrap;
+                   background: rgba(252,233,154,0.12); color: #fce99a; border: 1px solid rgba(252,233,154,0.3); }
+        .hw-pill.severe { background: rgba(255,180,171,0.15); color: var(--error); border-color: rgba(255,180,171,0.45); animation: pillPulse 1.6s infinite alternate ease-in-out; }
+        .hw-pill .until { font-weight: 400; opacity: 0.75; margin-left: 0.6vh; }
+        @keyframes pillPulse { from { box-shadow: 0 0 0 rgba(255,180,171,0); } to { box-shadow: 0 0 14px rgba(255,180,171,0.45); } }
+        .btn.listening { background: rgba(255,180,171,0.2) !important; border-color: rgba(255,180,171,0.6) !important; color: var(--error) !important; }
+
         .h-brand { text-align: right; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; }
         
         /* LOGO STYLING */
@@ -458,10 +475,21 @@
 <body>
 
     <header>
-        <div class="h-time" id="ht">00:00</div>
+        <div class="h-left">
+            <div class="h-time" id="ht">00:00</div>
+            <div class="h-date" id="hd"></div>
+        </div>
+        <div class="h-weather">
+            <div class="hw-now">
+                <span class="hw-icon" id="hw-icon"></span>
+                <span class="hw-temp" id="hw-temp">--°</span>
+                <span class="hw-cond" id="hw-cond">Loading weather…</span>
+            </div>
+            <div class="hw-alerts" id="hw-alerts"></div>
+        </div>
         <div class="h-brand">
             <img src="https://ik.imagekit.io/WestlakeElite/logos/16_9-transparent.png" alt="Westlake Elite">
-            <p>COMMAND INTERFACE v2.6</p>
+            <p>COMMAND INTERFACE v2.7</p>
         </div>
     </header>
 
@@ -474,7 +502,7 @@
                     <button class="btn" onclick="window.location.href='https://alexa.amazon.com'">Alexa</button>
                 </div>
                 <div class="btn-grid">
-                    <button class="btn" onclick="toggleVoice()">Voice Announce</button>
+                    <button class="btn" id="voice-btn" onclick="toggleVoice()">Voice Announce</button>
                     <button class="btn" onclick="manualBroadcast()">Type Alert</button>
                 </div>
                 <div class="btn-grid" style="margin-bottom: 2vh;">
@@ -483,13 +511,14 @@
                 
                 <p class="label">Tactical Triggers</p>
                 <div class="emer-grid">
-                    <button class="btn-e" onclick="triggerSiren('POLICE')">Police</button>
-                    <button class="btn-e" onclick="triggerSiren('FIRE')">Fire</button>
-                    <button class="btn-e" onclick="triggerSiren('MEDICAL')">Medical</button>
-                    <button class="btn-e" onclick="triggerSiren('INTRUDER')">Intruder</button>
-                    <button class="btn-e" style="color:#fce99a; border-color:rgba(252,233,154,0.2)" onclick="triggerSiren('WEATHER')">Weather</button>
-                    <button class="btn-e" style="color:#d0bcff; border-color:rgba(208,188,255,0.2)" onclick="triggerSiren('POWER_OUTAGE')">Power Outage</button>
-                    <button class="btn-e" style="grid-column: span 2; background:#fff; color:#000;" onclick="stopSiren()">Clear</button>
+                    <button class="btn-e" onclick="sendAlarm('POLICE')">Police</button>
+                    <button class="btn-e" onclick="sendAlarm('FIRE')">Fire</button>
+                    <button class="btn-e" onclick="sendAlarm('MEDICAL')">Medical</button>
+                    <button class="btn-e" onclick="sendAlarm('INTRUDER')">Intruder</button>
+                    <button class="btn-e" style="color:#fce99a; border-color:rgba(252,233,154,0.2)" onclick="sendAlarm('WEATHER')">Weather</button>
+                    <button class="btn-e" style="color:#d0bcff; border-color:rgba(208,188,255,0.2)" onclick="sendAlarm('POWER_OUTAGE')">Power Outage</button>
+                    <button class="btn-e" style="color:#fff; border-color:rgba(255,255,255,0.25)" onclick="sendAlarm('LOCKDOWN')">Lockdown</button>
+                    <button class="btn-e" onclick="sendAllClear()" style="background:#fff; color:#000;">All Clear</button>
                 </div>
             </div>
 
@@ -520,7 +549,7 @@
             <h1 id="siren-msg">EMERGENCY</h1>
         </div>
         <div id="siren-sound-hint" style="display:none; font-size:2.2vh; font-weight:700; letter-spacing:0.1em; color:#fff; background:rgba(255,255,255,0.12); padding:1.2vh 2.5vh; border-radius:100px; margin-top:2vh;">🔇 TAP ANYWHERE (OR PRESS ANY BUTTON) FOR SOUND</div>
-        <button class="siren-dismiss-btn" onclick="stopSiren()">System Secure</button>
+        <button class="siren-dismiss-btn" onclick="sendAllClear()">System Secure</button>
     </div>
 
     <!-- INACTIVITY SCREENSAVER OVERLAY -->
@@ -670,14 +699,73 @@
             window.location.href = "https://loganwestlake.github.io/westlake/blockpage/";
         }
 
-        // SYNC WITH PHONE / REMOTE DATABASE
+        // SYNC WITH PHONE / REMOTE / OTHER TVs
+        let lastSentTimestamp = 0; // alarm this screen sent itself (already handled locally)
         onSnapshot(doc(db, "system_triggers", "current_alert"), (snap) => {
             if (snap.exists()) {
                 const d = snap.data();
+                if (d.timestamp && d.timestamp === lastSentTimestamp) return;
                 if(d.active) triggerSiren(d.type, d.title);
                 if(d.cancel) stopSiren();
             }
         });
+
+        // DASHBOARD BUTTONS GO TO THE WHOLE HOUSE (every TV, phone and dashboard)
+        // The siren starts here instantly (during the tap, so sound is allowed),
+        // then Firebase sends it everywhere else.
+        window.sendAlarm = async (type) => {
+            const ts = Date.now();
+            lastSentTimestamp = ts;
+            triggerSiren(type);
+            try {
+                await setDoc(doc(db, "system_triggers", "current_alert"), { type, active: true, cancel: false, timestamp: ts });
+            } catch (e) {
+                console.error("Could not send alarm to the rest of the house:", e);
+            }
+        };
+
+        window.sendAllClear = async () => {
+            const ts = Date.now();
+            lastSentTimestamp = ts;
+            stopSiren();
+            try {
+                await setDoc(doc(db, "system_triggers", "current_alert"), { active: false, cancel: true, timestamp: ts });
+            } catch (e) {
+                console.error("Could not send All Clear to the rest of the house:", e);
+            }
+        };
+
+        // VOICE ANNOUNCE: speak a message, it's posted to the board and read aloud on every dashboard
+        let recognition = null;
+        window.toggleVoice = () => {
+            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SR) { manualBroadcast(); return; } // browser can't listen: type it instead
+            const btn = document.getElementById('voice-btn');
+            if (recognition) { recognition.stop(); return; }
+
+            recognition = new SR();
+            recognition.lang = 'en-US';
+            recognition.interimResults = false;
+            recognition.maxAlternatives = 1;
+            btn.classList.add('listening');
+            btn.innerText = 'Listening… tap to stop';
+
+            recognition.onresult = (e) => {
+                const text = (e.results[0][0].transcript || '').trim();
+                if (text) { broadcast(text); addEntry("VOICE ANNOUNCEMENT", text); }
+            };
+            const reset = () => {
+                recognition = null;
+                btn.classList.remove('listening');
+                btn.innerText = 'Voice Announce';
+            };
+            recognition.onend = reset;
+            recognition.onerror = (e) => {
+                console.warn('Voice announce error:', e.error);
+                if (e.error === 'not-allowed' || e.error === 'service-not-allowed') manualBroadcast();
+            };
+            recognition.start();
+        };
 
         function broadcast(t) {
             window.speechSynthesis.cancel();
@@ -741,13 +829,29 @@
             await updateDoc(doc(db, "settings", "dishes"), { index: (s.data().index + 1) % 3 });
         };
 
+        // Announcements from the phone remote or another dashboard are read aloud here
+        const SPOKEN_TITLES = ['MANUAL', 'VOICE ANNOUNCEMENT', 'REMOTE ALERT'];
+        let boardLoaded = false;
         onSnapshot(query(collection(db, "houseInfo"), orderBy("createdAt", "desc")), (s) => {
+            if (boardLoaded) {
+                s.docChanges().forEach(ch => {
+                    const d = ch.doc.data();
+                    // skip old entries and ones this screen just wrote (already spoken here)
+                    if (ch.type === 'added' && !ch.doc.metadata.hasPendingWrites && SPOKEN_TITLES.includes(d.title)) {
+                        broadcast(d.text);
+                    }
+                });
+            }
+            boardLoaded = true;
+
             const list = document.getElementById('reg-list'); list.innerHTML = "";
             let delay = 0;
             s.forEach(d => {
                 const item = document.createElement('div'); item.className = 'reg-item';
                 item.style.animationDelay = `${delay}s`;
-                item.innerHTML = `<div class="meta">${d.data().title}</div><div class="body">${d.data().text}</div>`;
+                const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = d.data().title;
+                const body = document.createElement('div'); body.className = 'body'; body.textContent = d.data().text;
+                item.append(meta, body);
                 list.appendChild(item);
                 delay += 0.05;
             });
@@ -757,7 +861,13 @@
             await addDoc(collection(db, "houseInfo"), { title: title, text: text, createdAt: serverTimestamp() });
         }
 
-        setInterval(() => { document.getElementById('ht').innerText = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }); }, 1000);
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('ht').innerText = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+            document.getElementById('hd').innerText = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+        }
+        updateClock();
+        setInterval(updateClock, 1000);
 
         /* ===== AUTOMATIC WEATHER ALERTS =====
            Checks the National Weather Service (free, no API key) every 2 minutes.
@@ -773,6 +883,45 @@
         // Severe-weather alerts that ALWAYS sound the siren (warnings AND watches)
         const SIREN_EVENTS = /tornado|severe thunderstorm|hurricane|tropical storm|storm surge|extreme wind/i;
 
+        // A Special Weather Statement about a thunderstorm = strong storm heading your way
+        function isStormStatement(a) {
+            return a.event === 'Special Weather Statement' && /thunderstorm/i.test((a.headline || '') + ' ' + (a.description || ''));
+        }
+        function isSirenAlert(a) {
+            return (/warning/i.test(a.event) && SIREN_SEVERITIES.includes(a.severity)) ||
+                SIREN_EVENTS.test(a.event) ||
+                isStormStatement(a);
+        }
+        function alertName(a) {
+            return isStormStatement(a) ? 'THUNDERSTORM APPROACHING' : a.event.toUpperCase();
+        }
+
+        // Header pills showing every active alert, e.g. "FLOOD WATCH  until Mon 7 AM"
+        function renderWeatherAlerts(features) {
+            const box = document.getElementById('hw-alerts');
+            const byName = {};
+            features.map(f => f.properties)
+                .filter(a => a && a.event && a.status === 'Actual' && a.messageType !== 'Cancel')
+                .forEach(a => {
+                    const name = alertName(a);
+                    const end = a.ends || a.expires;
+                    if (!byName[name] || (end && end > byName[name].end)) byName[name] = { end, severe: isSirenAlert(a) };
+                });
+            box.innerHTML = '';
+            Object.entries(byName).forEach(([name, info]) => {
+                const pill = document.createElement('div');
+                pill.className = 'hw-pill' + (info.severe ? ' severe' : '');
+                pill.textContent = name;
+                if (info.end) {
+                    const until = document.createElement('span');
+                    until.className = 'until';
+                    until.textContent = 'until ' + new Date(info.end).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+                    pill.appendChild(until);
+                }
+                box.appendChild(pill);
+            });
+        }
+
         async function checkWeatherAlerts() {
             if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(WEATHER_POINT)) return; // location not set yet
             try {
@@ -781,6 +930,7 @@
                 });
                 if (!res.ok) return;
                 const json = await res.json();
+                renderWeatherAlerts(json.features || []);
                 for (const f of (json.features || [])) {
                     await handleWeatherAlert(f.properties);
                 }
@@ -806,24 +956,18 @@
             });
             if (!isNew) return;
 
-            const title = a.event.toUpperCase(); // e.g. "HURRICANE WARNING", "FLOOD WATCH"
-            const isStormStatement = a.event === 'Special Weather Statement' && /thunderstorm/i.test((a.headline || '') + ' ' + (a.description || ''));
-            const isSiren =
-                (/warning/i.test(a.event) && SIREN_SEVERITIES.includes(a.severity)) ||
-                SIREN_EVENTS.test(a.event) ||
-                // NWS issues these when a strong storm is heading your way
-                isStormStatement;
+            const title = alertName(a); // e.g. "HURRICANE WARNING", "FLOOD WATCH"
 
-            if (isSiren) {
+            if (isSirenAlert(a)) {
                 await setDoc(doc(db, "system_triggers", "current_alert"), {
                     type: 'WEATHER',
-                    title: isStormStatement ? 'THUNDERSTORM APPROACHING' : title,
+                    title: title,
                     active: true,
                     cancel: false,
                     timestamp: Date.now()
                 });
             }
-            await addEntry(isStormStatement ? 'THUNDERSTORM APPROACHING' : title, a.headline || a.event);
+            await addEntry(title, a.headline || a.event);
         }
 
         /* ===== THUNDERSTORM CLOSE BY =====
@@ -834,14 +978,41 @@
         const STORM_CODES = [95, 96, 99]; // weather codes for thunderstorms
         const STORM_COOLDOWN_MS = 3 * 60 * 60 * 1000; // 3 hours
 
+        const WEATHER_TEXT = {
+            0: ['☀️', 'Clear'], 1: ['🌤️', 'Mostly clear'], 2: ['⛅', 'Partly cloudy'], 3: ['☁️', 'Cloudy'],
+            45: ['🌫️', 'Fog'], 48: ['🌫️', 'Fog'],
+            51: ['🌦️', 'Light drizzle'], 53: ['🌦️', 'Drizzle'], 55: ['🌦️', 'Heavy drizzle'],
+            56: ['🌧️', 'Freezing drizzle'], 57: ['🌧️', 'Freezing drizzle'],
+            61: ['🌧️', 'Light rain'], 63: ['🌧️', 'Rain'], 65: ['🌧️', 'Heavy rain'],
+            66: ['🌧️', 'Freezing rain'], 67: ['🌧️', 'Freezing rain'],
+            71: ['🌨️', 'Light snow'], 73: ['🌨️', 'Snow'], 75: ['🌨️', 'Heavy snow'], 77: ['🌨️', 'Snow'],
+            80: ['🌦️', 'Showers'], 81: ['🌧️', 'Showers'], 82: ['⛈️', 'Heavy showers'],
+            85: ['🌨️', 'Snow showers'], 86: ['🌨️', 'Snow showers'],
+            95: ['⛈️', 'Thunderstorm'], 96: ['⛈️', 'Thunderstorm + hail'], 99: ['⛈️', 'Thunderstorm + hail']
+        };
+
+        function renderWeatherNow(c) {
+            if (!c || typeof c.temperature_2m !== 'number') {
+                document.getElementById('hw-cond').innerText = 'Weather unavailable';
+                return;
+            }
+            let [icon, text] = WEATHER_TEXT[c.weather_code] || ['🌡️', ''];
+            if (c.is_day === 0 && c.weather_code <= 2) icon = '🌙';
+            document.getElementById('hw-icon').innerText = icon;
+            document.getElementById('hw-temp').innerText = Math.round(c.temperature_2m) + '°';
+            document.getElementById('hw-cond').innerText = text;
+        }
+
         async function checkNearbyStorm() {
             if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(WEATHER_POINT)) return;
             const [lat, lon] = WEATHER_POINT.split(',');
             try {
                 const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-                    `&current=weather_code&minutely_15=weather_code&forecast_minutely_15=3&timezone=auto`);
-                if (!res.ok) return;
+                    `&current=temperature_2m,weather_code,is_day&minutely_15=weather_code&forecast_minutely_15=3` +
+                    `&temperature_unit=fahrenheit&timezone=auto`);
+                if (!res.ok) { renderWeatherNow(null); return; }
                 const w = await res.json();
+                renderWeatherNow(w.current);
                 const codes = [w.current?.weather_code, ...(w.minutely_15?.weather_code || [])];
                 if (!codes.some(c => STORM_CODES.includes(c))) return;
 
