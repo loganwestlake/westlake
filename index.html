@@ -770,6 +770,8 @@
         const WEATHER_POINT = '28.5954,-82.5096'; // <-- your home's "latitude,longitude", e.g. '28.4800,-82.5100'
         const WEATHER_CHECK_MS = 2 * 60 * 1000;
         const SIREN_SEVERITIES = ['Extreme', 'Severe'];
+        // Severe-weather alerts that ALWAYS sound the siren (warnings AND watches)
+        const SIREN_EVENTS = /tornado|severe thunderstorm|hurricane|tropical storm|storm surge|extreme wind/i;
 
         async function checkWeatherAlerts() {
             if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(WEATHER_POINT)) return; // location not set yet
@@ -805,22 +807,74 @@
             if (!isNew) return;
 
             const title = a.event.toUpperCase(); // e.g. "HURRICANE WARNING", "FLOOD WATCH"
-            const isSiren = /warning/i.test(a.event) && SIREN_SEVERITIES.includes(a.severity);
+            const isStormStatement = a.event === 'Special Weather Statement' && /thunderstorm/i.test((a.headline || '') + ' ' + (a.description || ''));
+            const isSiren =
+                (/warning/i.test(a.event) && SIREN_SEVERITIES.includes(a.severity)) ||
+                SIREN_EVENTS.test(a.event) ||
+                // NWS issues these when a strong storm is heading your way
+                isStormStatement;
 
             if (isSiren) {
                 await setDoc(doc(db, "system_triggers", "current_alert"), {
                     type: 'WEATHER',
-                    title: title,
+                    title: isStormStatement ? 'THUNDERSTORM APPROACHING' : title,
                     active: true,
                     cancel: false,
                     timestamp: Date.now()
                 });
             }
-            await addEntry(title, a.headline || a.event);
+            await addEntry(isStormStatement ? 'THUNDERSTORM APPROACHING' : title, a.headline || a.event);
         }
 
-        checkWeatherAlerts();
-        setInterval(checkWeatherAlerts, WEATHER_CHECK_MS);
+        /* ===== THUNDERSTORM CLOSE BY =====
+           Uses Open-Meteo (free, no API key) 15-minute forecast for the house.
+           If a thunderstorm is happening now or expected within ~30 minutes,
+           sounds the WEATHER siren as "THUNDERSTORM NEARBY". After it goes off,
+           it waits STORM_COOLDOWN_MS before it can go off again (house-wide). */
+        const STORM_CODES = [95, 96, 99]; // weather codes for thunderstorms
+        const STORM_COOLDOWN_MS = 3 * 60 * 60 * 1000; // 3 hours
+
+        async function checkNearbyStorm() {
+            if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(WEATHER_POINT)) return;
+            const [lat, lon] = WEATHER_POINT.split(',');
+            try {
+                const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+                    `&current=weather_code&minutely_15=weather_code&forecast_minutely_15=3&timezone=auto`);
+                if (!res.ok) return;
+                const w = await res.json();
+                const codes = [w.current?.weather_code, ...(w.minutely_15?.weather_code || [])];
+                if (!codes.some(c => STORM_CODES.includes(c))) return;
+
+                // Only one dashboard sends it, and not again during the cooldown
+                const seenRef = doc(db, "system_triggers", "weather_seen");
+                const shouldAlert = await runTransaction(db, async (t) => {
+                    const snap = await t.get(seenRef);
+                    const last = snap.exists() ? (snap.data().lastStormAlert || 0) : 0;
+                    if (Date.now() - last < STORM_COOLDOWN_MS) return false;
+                    t.set(seenRef, { lastStormAlert: Date.now() }, { merge: true });
+                    return true;
+                });
+                if (!shouldAlert) return;
+
+                await setDoc(doc(db, "system_triggers", "current_alert"), {
+                    type: 'WEATHER',
+                    title: 'THUNDERSTORM NEARBY',
+                    active: true,
+                    cancel: false,
+                    timestamp: Date.now()
+                });
+                await addEntry('THUNDERSTORM NEARBY', 'Thunderstorm at or near the house now or within 30 minutes. Stay inside.');
+            } catch (e) {
+                console.warn('Nearby storm check failed:', e);
+            }
+        }
+
+        function runWeatherChecks() {
+            checkWeatherAlerts();
+            checkNearbyStorm();
+        }
+        runWeatherChecks();
+        setInterval(runWeatherChecks, WEATHER_CHECK_MS);
 
         /* ===== INACTIVITY SCREENSAVER ===== */
         const SCREENSAVER_IDLE_MS = 60 * 1000; // 1 minute
