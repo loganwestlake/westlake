@@ -548,6 +548,7 @@
         <div class="siren-title-container">
             <h1 id="siren-msg">EMERGENCY</h1>
         </div>
+        <div id="siren-detail" style="display:none; max-width:80vw; text-align:center; font-size:2.6vh; font-weight:300; line-height:1.4; color:#fff; opacity:0.85; margin-bottom:2vh;"></div>
         <div id="siren-sound-hint" style="display:none; font-size:2.2vh; font-weight:700; letter-spacing:0.1em; color:#fff; background:rgba(255,255,255,0.12); padding:1.2vh 2.5vh; border-radius:100px; margin-top:2vh;">🔇 TAP ANYWHERE (OR PRESS ANY BUTTON) FOR SOUND</div>
         <button class="siren-dismiss-btn" onclick="sendAllClear()">System Secure</button>
     </div>
@@ -705,7 +706,7 @@
             if (snap.exists()) {
                 const d = snap.data();
                 if (d.timestamp && d.timestamp === lastSentTimestamp) return;
-                if(d.active) triggerSiren(d.type, d.title);
+                if(d.active) triggerSiren(d.type, d.title, d.detail);
                 if(d.cancel) stopSiren();
             }
         });
@@ -779,7 +780,7 @@
             if(m) { broadcast(m); addEntry("MANUAL", m); }
         };
 
-        window.triggerSiren = (type, title) => {
+        window.triggerSiren = (type, title, detail) => {
             stopSiren(); // Stop previous active sounds cleanly
 
             const sUI = document.getElementById('siren-ui');
@@ -787,6 +788,9 @@
 
             const displayTitle = title || alarmTitles[type] || type;
             document.getElementById('siren-msg').innerText = displayTitle;
+            const detailEl = document.getElementById('siren-detail');
+            detailEl.innerText = detail || '';
+            detailEl.style.display = detail ? 'block' : 'none';
 
             if (alarmSounds[type]) {
                 currentAudioKey = type;
@@ -892,8 +896,24 @@
                 SIREN_EVENTS.test(a.event) ||
                 isStormStatement(a);
         }
+        function nwsHeadline(a) {
+            return (a.parameters && a.parameters.NWSheadline && a.parameters.NWSheadline[0]) || '';
+        }
+        // Exact name shown on every screen, e.g. "FLOOD WARNING", "CATEGORY 1 HURRICANE WARNING"
         function alertName(a) {
-            return isStormStatement(a) ? 'THUNDERSTORM APPROACHING' : a.event.toUpperCase();
+            if (isStormStatement(a)) return 'THUNDERSTORM APPROACHING';
+            let name = a.event.toUpperCase();
+            if (/hurricane/i.test(a.event)) {
+                const m = [nwsHeadline(a), a.headline, a.description].join(' ').match(/\bcategory\s+([1-5])\b/i);
+                if (m) name = 'CATEGORY ' + m[1] + ' ' + name;
+            }
+            return name;
+        }
+        // One-line summary from the weather service, e.g. "FLOOD WARNING IN EFFECT UNTIL 7 PM EST"
+        function alertDetail(a) {
+            let d = (nwsHeadline(a) || a.headline || '').replace(/\s+/g, ' ').trim();
+            if (d.length > 160) d = d.slice(0, 157) + '…';
+            return d;
         }
 
         // Header pills showing every active alert, e.g. "FLOOD WATCH  until Mon 7 AM"
@@ -943,31 +963,39 @@
             if (!a || !a.id || !a.event) return;
             if (a.messageType === 'Cancel' || a.status !== 'Actual') return;
 
+            const title = alertName(a);   // e.g. "CATEGORY 1 HURRICANE WARNING", "FLOOD WARNING"
+            const detail = alertDetail(a);
+
             // Claim this alert in Firebase so only ONE dashboard sends it.
-            // Updates/re-issues of an alert we already sent are skipped too.
+            // An update to an alert we already sent is skipped UNLESS its name changed
+            // (e.g. Hurricane Watch -> Hurricane Warning, Category 1 -> Category 3).
             const seenRef = doc(db, "system_triggers", "weather_seen");
-            const relatedIds = [a.id, ...((a.references || []).map(r => r.identifier))];
+            const refIds = (a.references || []).map(r => r.identifier);
             const isNew = await runTransaction(db, async (t) => {
                 const snap = await t.get(seenRef);
-                const seen = snap.exists() ? (snap.data().ids || []) : [];
-                if (relatedIds.some(id => seen.includes(id))) return false;
-                t.set(seenRef, { ids: arrayUnion(a.id) }, { merge: true });
-                return true;
+                const data = snap.exists() ? snap.data() : {};
+                const seen = data.ids || [];
+                const titles = data.titles || {};
+                if (seen.includes(a.id)) return false;
+                const earlier = refIds.filter(id => seen.includes(id));
+                const sameAsBefore = earlier.length > 0 && earlier.some(id => !titles[id] || titles[id] === title);
+                t.set(seenRef, { ids: arrayUnion(a.id), titles: { [a.id]: title } }, { merge: true });
+                return !sameAsBefore;
             });
             if (!isNew) return;
-
-            const title = alertName(a); // e.g. "HURRICANE WARNING", "FLOOD WATCH"
 
             if (isSirenAlert(a)) {
                 await setDoc(doc(db, "system_triggers", "current_alert"), {
                     type: 'WEATHER',
                     title: title,
+                    detail: detail,
+                    until: a.ends || a.expires || null,
                     active: true,
                     cancel: false,
                     timestamp: Date.now()
                 });
             }
-            await addEntry(title, a.headline || a.event);
+            await addEntry(title, detail || a.event);
         }
 
         /* ===== THUNDERSTORM CLOSE BY =====
@@ -1030,6 +1058,7 @@
                 await setDoc(doc(db, "system_triggers", "current_alert"), {
                     type: 'WEATHER',
                     title: 'THUNDERSTORM NEARBY',
+                    detail: 'Thunderstorm at or near the house now or within 30 minutes. Stay inside.',
                     active: true,
                     cancel: false,
                     timestamp: Date.now()
